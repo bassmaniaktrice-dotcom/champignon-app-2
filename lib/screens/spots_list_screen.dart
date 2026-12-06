@@ -39,7 +39,7 @@ class SpotsListScreen extends StatelessWidget {
         icon: Icons.park_outlined,
         title: 'Aucun spot pour l’instant',
         message:
-            'Quand le bouton appareil photo de la carte sera branché, tes trouvailles apparaîtront ici.',
+            'Sur la carte, appuie sur le bouton appareil photo : ta trouvaille apparaîtra ici avec sa miniature.',
       );
     }
     return ListView.builder(
@@ -87,6 +87,7 @@ class _SpotTile extends StatelessWidget {
           File(path),
           width: 56,
           height: 56,
+          cacheWidth: 168, // miniature légère : on ne charge pas la photo entière
           fit: BoxFit.cover,
         ),
       );

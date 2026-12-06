@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
@@ -7,9 +9,8 @@ import '../models/track_point.dart';
 
 /// Accès SQLite local (spots et points de tracé).
 ///
-/// Accès SQLite local. Le schéma est créé à l'ouverture.
-/// Les méthodes de tracé (insert / lecture / suppression d'une sortie)
-/// sont implémentées. Les méthodes des spots restent un squelette.
+/// Le schéma est créé à l'ouverture de la base.
+/// Spots (photo + GPS + date) et points de tracé sont implémentés.
 class DatabaseService {
   DatabaseService();
 
@@ -59,29 +60,53 @@ class DatabaseService {
     );
   }
 
-  /// TODO: `SELECT * FROM spots ORDER BY created_at DESC`.
-  Future<List<Spot>> getAllSpots() async {
-    // final db = await database;
-    // final rows = await db.query('spots', orderBy: 'created_at DESC');
-    // return rows.map(Spot.fromMap).toList();
-    return const [];
+  /// Tous les spots, du plus récent au plus ancien.
+  Future<List<Spot>> getSpots() async {
+    final db = await database;
+    final rows = await db.query('spots', orderBy: 'created_at DESC');
+    return rows.map(Spot.fromMap).toList();
   }
 
-  /// TODO: `SELECT * FROM spots WHERE id = ?`.
-  Future<Spot?> getSpotById(int id) async {
-    return null;
+  /// Un spot par son identifiant, ou `null` s'il n'existe pas.
+  Future<Spot?> getSpot(int id) async {
+    final db = await database;
+    final rows = await db.query(
+      'spots',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return Spot.fromMap(rows.first);
   }
 
-  /// TODO: `INSERT INTO spots` et renvoyer le spot avec son id.
+  /// Ajoute un spot et renvoie le même spot avec son identifiant.
   Future<Spot> insertSpot(Spot spot) async {
-    // final db = await database;
-    // final id = await db.insert('spots', spot.toMap()..remove('id'));
-    // return spot.copyWith(id: id);
-    return spot;
+    final db = await database;
+    // On retire `id` : SQLite le fabrique tout seul (AUTOINCREMENT).
+    final id = await db.insert('spots', spot.toMap()..remove('id'));
+    return spot.copyWith(id: id);
   }
 
-  /// TODO: `DELETE FROM spots WHERE id = ?` (et supprimer le fichier photo).
-  Future<void> deleteSpot(int id) async {}
+  /// Supprime le spot en base, puis son fichier photo.
+  Future<void> deleteSpot(int id) async {
+    final spot = await getSpot(id);
+    final db = await database;
+    await db.delete('spots', where: 'id = ?', whereArgs: [id]);
+
+    // La ligne est partie : on efface maintenant la photo sur le téléphone.
+    final photoPath = spot?.photoPath;
+    if (photoPath != null) {
+      try {
+        final file = File(photoPath);
+        if (await file.exists()) {
+          await file.delete();
+        }
+      } on Exception {
+        // Fichier déjà absent ou verrouillé : sans conséquence.
+      }
+    }
+  }
 
   Future<List<TrackPoint>> getTrackPoints(String outingId) async {
     final db = await database;

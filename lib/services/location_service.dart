@@ -38,6 +38,19 @@ class LocationService {
         permission == LocationPermission.always;
   }
 
+  /// Message en français expliquant pourquoi [ensurePermission] a répondu
+  /// « non » (GPS éteint, refus, refus définitif). À afficher à l'utilisateur.
+  Future<String> permissionProblemMessage() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      return 'Le GPS est éteint. Active-le dans les réglages du téléphone, puis réessaie.';
+    }
+    final permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.deniedForever) {
+      return 'La localisation a été refusée définitivement. Autorise-la dans les réglages de l’appli Champignons.';
+    }
+    return 'La localisation a été refusée. Sans cette autorisation, impossible de te situer.';
+  }
+
   /// Android 13+ : sans cette permission, la notification du suivi
   /// peut ne pas s'afficher. Un refus ne bloque pas le démarrage.
   Future<void> _requestNotificationPermissionIfNeeded() async {

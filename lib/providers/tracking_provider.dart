@@ -77,6 +77,15 @@ class TrackingProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Efface le tracé en direct de la carte (après la sauvegarde de la sortie).
+  /// Sans effet pendant un suivi en cours.
+  void clearTrack() {
+    if (_running) return;
+    _points.clear();
+    _outingId = null;
+    notifyListeners();
+  }
+
   Future<void> _onPosition(Position position) async {
     final outingId = _outingId;
     if (outingId == null || !_running) return;

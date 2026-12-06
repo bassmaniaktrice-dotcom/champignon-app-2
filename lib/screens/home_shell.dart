@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'map_screen.dart';
+import 'sessions_screen.dart';
 import 'settings_screen.dart';
 import 'spots_list_screen.dart';
 
-/// Coquille principale : trois onglets (carte, liste des spots, réglages).
+/// Coquille principale : quatre onglets (carte, spots, sorties, réglages).
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -15,18 +16,18 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _index = 0;
 
-  static const _pages = <Widget>[
-    MapScreen(),
-    SpotsListScreen(),
-    SettingsScreen(),
-  ];
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: IndexedStack(
         index: _index,
-        children: _pages,
+        children: [
+          const MapScreen(),
+          const SpotsListScreen(),
+          // Un appui sur une sortie ramène ici sur l'onglet Carte (index 0).
+          SessionsScreen(onShowOnMap: () => setState(() => _index = 0)),
+          const SettingsScreen(),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
@@ -41,6 +42,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.photo_library_outlined),
             selectedIcon: Icon(Icons.photo_library),
             label: 'Spots',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.route_outlined),
+            selectedIcon: Icon(Icons.route),
+            label: 'Sorties',
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),

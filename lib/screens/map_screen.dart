@@ -9,13 +9,16 @@ import 'package:provider/provider.dart';
 
 import '../config/map_config.dart';
 import '../models/spot.dart';
+import '../providers/sessions_provider.dart';
 import '../providers/spots_provider.dart';
 import '../providers/tracking_provider.dart';
 import '../services/location_service.dart';
 import '../services/tile_cache_service.dart';
 import '../theme/app_colors.dart';
 import '../widgets/osm_attribution.dart';
+import '../widgets/session_tracks_layer.dart';
 import '../widgets/spot_marker.dart';
+import '../widgets/track_mode_selector.dart';
 import '../widgets/track_polyline.dart';
 import 'spot_detail_screen.dart';
 
@@ -64,6 +67,9 @@ class _MapViewState extends State<_MapView> {
 
   /// Évite de lancer deux recherches de position en même temps.
   bool _locating = false;
+
+  /// Dernière version de cadrage déjà appliquée (voir SessionsProvider).
+  int _lastFitVersion = 0;
 
   @override
   void dispose() {
@@ -127,6 +133,64 @@ class _MapViewState extends State<_MapView> {
     }
   }
 
+  /// Bouton stop/play du suivi. À l'arrêt, la sortie est enregistrée.
+  Future<void> _toggleTracking() async {
+    final tracking = context.read<TrackingProvider>();
+    final sessions = context.read<SessionsProvider>();
+
+    if (!tracking.isRunning) {
+      await tracking.start();
+      _showMessage(tracking.error ?? 'Démarrage du suivi…');
+      return;
+    }
+
+    // Étape 1 : on garde le tracé en mémoire avant d'arrêter.
+    final outingId = tracking.outingId;
+    final points = tracking.points;
+    await tracking.stop();
+
+    // Étape 2 : on enregistre la sortie (distance, miniature, SQLite).
+    final result = await sessions.saveSession(outingId, points);
+
+    // Étape 3 : le tracé en direct disparaît de la carte, sauf si
+    // l'enregistrement a échoué (on peut alors réessayer).
+    if (result.finished) tracking.clearTrack();
+    _showMessage(result.message);
+  }
+
+  /// Sélecteur rien / consultation / historique.
+  Future<void> _changeMode(TrackDisplayMode mode) async {
+    final sessions = context.read<SessionsProvider>();
+    switch (mode) {
+      case TrackDisplayMode.none:
+        sessions.hide();
+      case TrackDisplayMode.consult:
+        sessions.showConsultMode();
+      case TrackDisplayMode.history:
+        await sessions.showHistory();
+        if (mounted && sessions.sessions.isEmpty) {
+          _showMessage('Aucune sortie enregistrée pour l’instant.');
+        }
+    }
+  }
+
+  /// Cadre la carte sur les tracés de sorties affichés.
+  void _fitToTracks(List<LatLng> points) {
+    if (points.length < 2) return;
+    try {
+      _mapController.fitCamera(
+        CameraFit.coordinates(
+          coordinates: points,
+          // Marges : on laisse de la place au sélecteur et aux boutons.
+          padding: const EdgeInsets.fromLTRB(40, 130, 40, 150),
+          maxZoom: 17,
+        ),
+      );
+    } on Object {
+      // La carte n'est pas encore prête : on ignore, rien de grave.
+    }
+  }
+
   /// Appui sur un marqueur : photo en plein écran, date et coordonnées.
   void _openSpot(Spot spot) {
     Navigator.of(context).push(
@@ -139,6 +203,14 @@ class _MapViewState extends State<_MapView> {
     final spotsProvider = context.watch<SpotsProvider>();
     final spots = spotsProvider.spots;
     final tracking = context.watch<TrackingProvider>();
+    final sessions = context.watch<SessionsProvider>();
+
+    // Une sortie vient d'être choisie : on recadre la carte après l'affichage.
+    if (sessions.fitVersion != _lastFitVersion) {
+      _lastFitVersion = sessions.fitVersion;
+      final toFit = sessions.fitPoints;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fitToTracks(toFit));
+    }
 
     return Stack(
       children: [
@@ -157,6 +229,12 @@ class _MapViewState extends State<_MapView> {
                 maxStale: MapConfig.tileCacheMaxStale,
               ),
             ),
+            // Tracés des sorties passées (consultation ou historique).
+            SessionTracksLayer(
+              tracks: sessions.displayedTracks,
+              mode: sessions.mode,
+            ),
+            // Le suivi en direct reste toujours visible, par-dessus.
             if (tracking.points.length >= 2)
               PolylineLayer(
                 polylines: [TrackPolyline.fromPoints(tracking.points)],
@@ -171,6 +249,36 @@ class _MapViewState extends State<_MapView> {
           ],
         ),
         const OsmAttribution(),
+        // Sélecteur de tracés et bouton « retirer de la carte ».
+        Positioned(
+          top: 8,
+          left: 8,
+          right: 8,
+          child: Column(
+            children: [
+              TrackModeSelector(mode: sessions.mode, onChanged: _changeMode),
+              if (sessions.mode == TrackDisplayMode.consult)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: sessions.selected == null
+                      ? const Chip(
+                          backgroundColor: AppColors.cream,
+                          label: Text('Choisis une sortie dans l’onglet Sorties'),
+                        )
+                      : ActionChip(
+                          backgroundColor: AppColors.cream,
+                          avatar: const Icon(
+                            Icons.close,
+                            size: 18,
+                            color: AppColors.barkBrown,
+                          ),
+                          label: const Text('Retirer ce tracé de la carte'),
+                          onPressed: sessions.hide,
+                        ),
+                ),
+            ],
+          ),
+        ),
         Positioned(
           right: 16,
           bottom: 24,
@@ -201,14 +309,7 @@ class _MapViewState extends State<_MapView> {
                 backgroundColor: tracking.isRunning
                     ? const Color(0xFF8B3A2A)
                     : AppColors.mossGreen,
-                onPressed: () async {
-                  if (tracking.isRunning) {
-                    await tracking.stop();
-                  } else {
-                    await tracking.start();
-                    _showMessage(tracking.error ?? 'Démarrage du suivi…');
-                  }
-                },
+                onPressed: _toggleTracking,
                 child: Icon(
                   tracking.isRunning ? Icons.stop : Icons.play_arrow,
                 ),

@@ -107,6 +107,18 @@ def patch_manifest(xml: str) -> str:
 
 
 def patch_gradle_kts(text: str) -> str:
+    # compileSdk : certains plugins récents (permission_handler_android...)
+    # exigent l'API 37 ou plus ; on ne descend jamais sous 37.
+    text = re.sub(
+        r"compileSdk\s*=\s*flutter\.compileSdkVersion",
+        "compileSdk = maxOf(37, flutter.compileSdkVersion)",
+        text,
+    )
+    text = re.sub(
+        r"compileSdk\s*=\s*(\d+)",
+        lambda m: f"compileSdk = {max(37, int(m.group(1)))}",
+        text,
+    )
     # minSdk au moins 24
     text = re.sub(
         r"minSdk\s*=\s*flutter\.minSdkVersion",
@@ -128,6 +140,11 @@ def patch_gradle_kts(text: str) -> str:
 
 def patch_gradle_groovy(text: str) -> str:
     text = re.sub(
+        r"compileSdk(?:Version)?\s+flutter\.compileSdkVersion",
+        "compileSdk Math.max(37, flutter.compileSdkVersion)",
+        text,
+    )
+    text = re.sub(
         r"minSdk\s+flutter\.minSdkVersion",
         "minSdk Math.max(24, flutter.minSdkVersion)",
         text,
@@ -142,6 +159,15 @@ def patch_gradle_groovy(text: str) -> str:
     return text
 
 
+def remove_generated_widget_test() -> None:
+    """`flutter create` ajoute test/widget_test.dart (appli compteur MyApp)
+    qui ne correspond pas à ce projet et fait échouer `flutter analyze`."""
+    wt = ROOT / "test" / "widget_test.dart"
+    if wt.exists() and "MyApp" in wt.read_text(encoding="utf-8"):
+        wt.unlink()
+        print(f"Test généré supprimé : {wt}")
+
+
 def main() -> None:
     if not MANIFEST.exists():
         die(
@@ -152,6 +178,8 @@ def main() -> None:
     manifest = MANIFEST.read_text(encoding="utf-8")
     MANIFEST.write_text(patch_manifest(manifest), encoding="utf-8")
     print(f"Manifeste mis à jour : {MANIFEST}")
+
+    remove_generated_widget_test()
 
     kts = ANDROID / "app" / "build.gradle.kts"
     groovy = ANDROID / "app" / "build.gradle"

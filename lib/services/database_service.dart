@@ -7,9 +7,9 @@ import '../models/track_point.dart';
 
 /// Accès SQLite local (spots et points de tracé).
 ///
-/// Squelette : le schéma est créé à l'ouverture, les méthodes CRUD sont
-/// déclarées. Le corps est volontairement minimal (listes vides / no-op)
-/// tant que l'implémentation complète n'est pas branchée.
+/// Accès SQLite local. Le schéma est créé à l'ouverture.
+/// Les méthodes de tracé (insert / lecture / suppression d'une sortie)
+/// sont implémentées. Les méthodes des spots restent un squelette.
 class DatabaseService {
   DatabaseService();
 
@@ -83,16 +83,30 @@ class DatabaseService {
   /// TODO: `DELETE FROM spots WHERE id = ?` (et supprimer le fichier photo).
   Future<void> deleteSpot(int id) async {}
 
-  /// TODO: `SELECT * FROM track_points WHERE outing_id = ? ORDER BY recorded_at`.
   Future<List<TrackPoint>> getTrackPoints(String outingId) async {
-    return const [];
+    final db = await database;
+    final rows = await db.query(
+      'track_points',
+      where: 'outing_id = ?',
+      whereArgs: [outingId],
+      orderBy: 'recorded_at ASC',
+    );
+    return rows.map(TrackPoint.fromMap).toList();
   }
 
-  /// TODO: `INSERT INTO track_points`.
-  Future<void> insertTrackPoint(TrackPoint point) async {}
+  Future<void> insertTrackPoint(TrackPoint point) async {
+    final db = await database;
+    await db.insert('track_points', point.toMap()..remove('id'));
+  }
 
-  /// TODO: supprimer tous les points d'une sortie.
-  Future<void> deleteOuting(String outingId) async {}
+  Future<void> deleteOuting(String outingId) async {
+    final db = await database;
+    await db.delete(
+      'track_points',
+      where: 'outing_id = ?',
+      whereArgs: [outingId],
+    );
+  }
 
   Future<void> close() async {
     final db = _db;
